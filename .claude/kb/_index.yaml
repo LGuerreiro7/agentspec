@@ -1088,3 +1088,34 @@ domains:
       - name: webhook-edge-function
         path: patterns/webhook-edge-function.md
         confidence: 0.95
+
+  # ─── Container Platforms ──────────────────────────────────────────────
+
+  containers:
+    name: containers
+    description: "Container platforms — Docker advanced, Compose, Kubernetes workloads, Helm charts, image security"
+    path: containers/
+    mcp_validated: "2026-04-29"
+    entry_points:
+      index: index.md
+      quick_reference: quick-reference.md
+    concepts:
+      - name: docker-advanced
+        path: concepts/docker-advanced.md
+        confidence: 0.90
+      - name: kubernetes-workloads
+        path: concepts/kubernetes-workloads.md
+        confidence: 0.90
+      - name: helm-charts
+        path: concepts/helm-charts.md
+        confidence: 0.90
+    patterns:
+      - name: production-dockerfile
+        path: patterns/production-dockerfile.md
+        confidence: 0.90
+      - name: kubernetes-deployment
+        path: patterns/kubernetes-deployment.md
+        confidence: 0.90
+      - name: helm-chart
+        path: patterns/helm-chart.md
+        confidence: 0.90

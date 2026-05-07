@@ -1,0 +1,27 @@
+version: "1.0"
+
+# Slug of the currently active project. Empty means no project is active —
+# agents will skip the Knowledge Context loading step without blocking.
+# Update via /create-context <slug> --set-active or /update-context <slug> --set-active
+active_project: ""
+
+# Registered projects. Each project has its own directory at
+# .claude/knowledge_context/{slug}/ with KNOWLEDGE_CONTEXT.md (required)
+# plus optional supporting files (architecture, rules, roadmap, etc.).
+projects: []
+
+# Example entry (for reference — not loaded):
+# - slug: "my-project"
+#   name: "My Project"
+#   description: "Short project description"
+#   created_at: "2026-05-06"
+#   context_files:
+#     required:
+#       - KNOWLEDGE_CONTEXT.md
+#     optional:
+#       - architecture.md
+#       - rules.md
+#       - roadmap.md
+#       - domain-glossary.md
+#       - integrations.md
+#   tags: []

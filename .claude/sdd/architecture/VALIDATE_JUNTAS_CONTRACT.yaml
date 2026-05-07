@@ -1,0 +1,348 @@
+# Validate Juntas Contract
+# Canonical architecture for the /validate quality gate (Claude Code native)
+# Version: 1.0.0
+# Date: 2026-05-06
+#
+# This contract defines the 4-junta validation pipeline that runs between
+# Build (Phase 3) and Ship (Phase 4) as Phase 3.5.
+#
+# Source of truth for: junta definitions, scoring formula, eligibility rules,
+# output schemas, and template mappings.
+
+version: "1.0.0"
+name: "Validate Juntas"
+description: >
+  Claude Code native multi-agent validation pipeline using 4 juntas (councils).
+  Each junta runs as a Claude Code sub-agent via the Agent tool, produces a
+  JSON output, and saves it to _validate/ in the feature directory.
+  Scoring is deterministic — computed by the orchestrator, not by LLM.
+
+# =============================================================================
+# EXECUTION PIPELINE
+# =============================================================================
+
+pipeline:
+  orchestrator:
+    agent: "validate-agent"
+    file: ".claude/agents/workflow/validate-agent.md"
+    responsibility: >
+      Build frozen evidence pack, launch juntas via Agent tool,
+      parse outputs, compute deterministic score, render templates.
+
+  phases:
+    - name: "Evidence Collection"
+      order: 0
+      type: "deterministic"
+      description: >
+        Build an immutable evidence pack: DEFINE, DESIGN, BUILD_REPORT
+        full text, and code_tree file manifest. Pass identically to all juntas.
+
+    - name: "Parallel Juntas"
+      order: 1
+      type: "parallel"
+      juntas: ["spec", "code"]
+      description: >
+        Spec and Code juntas run as parallel background Agent calls.
+        Both receive the identical frozen evidence pack.
+
+    - name: "Sequential Junta"
+      order: 2
+      type: "sequential"
+      juntas: ["delivery"]
+      depends_on: ["spec", "code"]
+      description: >
+        Delivery junta runs after Spec and Code complete.
+        Receives evidence pack + SpecReport + CodeReport.
+
+    - name: "Deterministic Scoring"
+      order: 3
+      type: "deterministic"
+      description: >
+        Orchestrator computes weighted score from junta JSON outputs.
+        No Agent call. Pure arithmetic.
+
+    - name: "Council Narrative"
+      order: 4
+      type: "sequential"
+      juntas: ["council"]
+      depends_on: ["spec", "code", "delivery", "scoring"]
+      description: >
+        Council produces executive summary and operational notes ONLY.
+        It CANNOT influence scores or eligibility — those are deterministic.
+
+    - name: "Artifact Rendering"
+      order: 5
+      type: "deterministic"
+      description: >
+        Orchestrator renders final markdown artifacts from templates inline.
+
+# =============================================================================
+# JUNTA DEFINITIONS
+# =============================================================================
+
+juntas:
+  spec:
+    name: "Junta de Spec"
+    order: 1
+    parallel_group: "A"
+    agent_type: "general-purpose"
+    personas:
+      - role: "Spec Manager (MGR)"
+        maps_to: "design-agent"
+        responsibility: "Route and classify artifacts by domain"
+      - role: "Data Architect (ARC)"
+        maps_to: "medallion-architect"
+        responsibility: "Schema and medallion layer alignment vs DESIGN"
+      - role: "Data Engineer (ENG)"
+        maps_to: "ai-data-engineer"
+        responsibility: "Pipeline spec, DAG logic, DEFINE requirement mapping"
+      - role: "Software Engineer (SWE)"
+        maps_to: "code-reviewer"
+        responsibility: "Code structure, patterns, API contracts"
+    input:
+      - "define_content"
+      - "design_content"
+      - "build_report_content"
+      - "code_tree"
+    output_file: "01_SPEC_REPORT_{FEATURE}.json"
+    output_schema: "SpecReport"
+    prompt_reference: ".claude/skills/validate-juntas/references/spec-junta.md"
+    rubric:
+      - "Map every DEFINE requirement to implementation evidence"
+      - "Score architecture alignment against DESIGN decisions"
+      - "Flag deviations with severity (LOW/MEDIUM/HIGH/CRITICAL)"
+      - "Check medallion layer boundaries if applicable (Bronze/Silver/Gold)"
+      - "Verify data contracts and schema compliance"
+
+  code:
+    name: "Junta de Código"
+    order: 1
+    parallel_group: "A"
+    agent_type: "general-purpose"
+    personas:
+      - role: "Code Manager (MGR)"
+        maps_to: "code-reviewer"
+        responsibility: "Classify findings by domain and severity"
+      - role: "Software Engineer (SWE)"
+        maps_to: "python-developer"
+        responsibility: "Code quality, type safety, anti-patterns"
+      - role: "Data Engineer (ENG)"
+        maps_to: "ai-data-engineer"
+        responsibility: "Transformation correctness, data test coverage"
+      - role: "DevOps Specialist (OPS)"
+        maps_to: "ci-cd-specialist"
+        responsibility: "CI/CD config, dependency hygiene, secrets"
+    input:
+      - "design_content"
+      - "build_report_content"
+      - "code_tree"
+    output_file: "02_CODE_REPORT_{FEATURE}.json"
+    output_schema: "CodeReport"
+    prompt_reference: ".claude/skills/validate-juntas/references/code-junta.md"
+    rubric:
+      - "Review code for anti-patterns and unnecessary complexity"
+      - "Check type safety and error handling completeness"
+      - "Evaluate test coverage and test quality"
+      - "Assess DevOps hygiene (CI/CD, Docker, deps, secrets)"
+      - "Flag security concerns with severity"
+
+  delivery:
+    name: "Junta de Entrega"
+    order: 2
+    parallel_group: null
+    agent_type: "general-purpose"
+    personas:
+      - role: "Delivery Comparator (CMP)"
+        maps_to: "the-planner"
+        responsibility: "Compare DESIGN file manifest vs actual code_tree"
+      - role: "Gap Mapper (GAP)"
+        maps_to: "data-quality-analyst"
+        responsibility: "Map each DEFINE requirement to delivery status"
+    input:
+      - "define_content"
+      - "design_content"
+      - "code_tree"
+      - "01_SPEC_REPORT_{FEATURE}.json"
+      - "02_CODE_REPORT_{FEATURE}.json"
+    output_file: "03_DELIVERY_DELTA_{FEATURE}.json"
+    output_schema: "DeliveryDelta"
+    prompt_reference: ".claude/skills/validate-juntas/references/delivery-junta.md"
+    rubric:
+      - "Identify files in DESIGN manifest missing from code_tree"
+      - "Identify files in code_tree not mentioned in DESIGN"
+      - "Map each DEFINE requirement to DELIVERED/PARTIAL/MISSING"
+      - "Flag functional logic gaps"
+
+  council:
+    name: "Conselho Final"
+    order: 4
+    parallel_group: null
+    agent_type: "general-purpose"
+    personas:
+      - role: "The Judge (JDG)"
+        maps_to: "genai-architect"
+        responsibility: "Assess overall quality and validate scoring logic"
+      - role: "Report Writer (RPT)"
+        maps_to: "code-documenter"
+        responsibility: "Synthesize executive summary from all findings"
+      - role: "Readiness Officer (PRD)"
+        maps_to: "the-planner"
+        responsibility: "Assess production readiness and operational concerns"
+    input:
+      - "01_SPEC_REPORT_{FEATURE}.json"
+      - "02_CODE_REPORT_{FEATURE}.json"
+      - "03_DELIVERY_DELTA_{FEATURE}.json"
+      - "05_SCORING_{FEATURE}.json"
+    output_file: "04_COUNCIL_VERDICT_{FEATURE}.json"
+    output_schema: "CouncilVerdict"
+    prompt_reference: ".claude/skills/validate-juntas/references/council-junta.md"
+    constraints:
+      - "Council MUST NOT change scores — scores are deterministic"
+      - "Council MUST NOT change eligibility — eligibility is deterministic"
+      - "Council produces narrative summary and operational notes ONLY"
+    rubric:
+      - "Write a 2–3 paragraph executive summary"
+      - "List top 3–5 risks for production"
+      - "Provide operational notes for runbook or roadmap"
+
+# =============================================================================
+# SCORING (DETERMINISTIC — NO LLM)
+# =============================================================================
+
+scoring:
+  deterministic: true
+  computed_by: "orchestrator (validate-agent)"
+  output_file: "05_SCORING_{FEATURE}.json"
+
+  formula:
+    weights:
+      Spec Alignment: 0.30       # spec.alignment_score
+      Code Quality: 0.25         # code.quality_score
+      Architecture Fidelity: 0.20 # spec.architecture_score
+      Security & DevOps: 0.15    # code.devops_score
+      Production Readiness: 0.10 # delivery.delta_score
+
+  eligibility:
+    runbook:
+      condition: "score >= 90 AND critical_count == 0"
+      artifact: "RUNBOOK_{FEATURE}.md"
+      template: ".claude/sdd/templates/RUNBOOK_TEMPLATE.md"
+    roadmap:
+      condition: "70 <= score < 90 AND critical_count == 0"
+      artifact: "ROADMAP_{FEATURE}.md"
+      template: ".claude/sdd/templates/ROADMAP_TEMPLATE.md"
+    report_only:
+      condition: "score < 70 OR critical_count > 0"
+      artifact: "VALIDATION_REPORT_{FEATURE}.md"
+      template: ".claude/sdd/templates/VALIDATION_REPORT_TEMPLATE.md"
+
+  status_thresholds:
+    PASSED:  "score >= 90 AND critical_count == 0"
+    WARNING: "70 <= score < 90 AND critical_count == 0"
+    FAILED:  "score < 70 OR critical_count > 0"
+
+# =============================================================================
+# OUTPUT SCHEMAS (JSON)
+# =============================================================================
+
+schemas:
+  SpecReport:
+    fields:
+      feature:              {type: "string", required: true}
+      junta:                {type: "string", value: "spec"}
+      timestamp:            {type: "ISO8601", required: true}
+      alignment_score:      {type: "float", range: [0, 100], required: true}
+      architecture_score:   {type: "float", range: [0, 100], required: true}
+      requirement_coverage: {type: "float", range: [0, 100], required: true}
+      findings:             {type: "array<Finding>", required: true}
+      status:               {type: "enum", values: ["PASSED", "WARNING", "FAILED"], required: true}
+
+  CodeReport:
+    fields:
+      feature:      {type: "string", required: true}
+      junta:        {type: "string", value: "code"}
+      timestamp:    {type: "ISO8601", required: true}
+      quality_score:{type: "float", range: [0, 100], required: true}
+      devops_score: {type: "float", range: [0, 100], required: true}
+      test_coverage:{type: "float|null", range: [0, 100]}
+      lint_issues:  {type: "int", min: 0, required: true}
+      type_errors:  {type: "int", min: 0, required: true}
+      findings:     {type: "array<Finding>", required: true}
+      status:       {type: "enum", values: ["PASSED", "WARNING", "FAILED"], required: true}
+
+  DeliveryDelta:
+    fields:
+      feature:          {type: "string", required: true}
+      junta:            {type: "string", value: "delivery"}
+      timestamp:        {type: "ISO8601", required: true}
+      missing_files:    {type: "array<string>", required: true}
+      unexpected_files: {type: "array<string>", required: true}
+      logic_gaps:       {type: "array<string>", required: true}
+      requirement_map:  {type: "object<string, DELIVERED|PARTIAL|MISSING>", required: true}
+      delta_score:      {type: "float", range: [0, 100], required: true}
+      status:           {type: "enum", values: ["PASSED", "WARNING", "FAILED"], required: true}
+
+  CouncilVerdict:
+    fields:
+      feature:                        {type: "string", required: true}
+      junta:                          {type: "string", value: "council"}
+      timestamp:                      {type: "ISO8601", required: true}
+      executive_summary:              {type: "string", required: true}
+      operational_notes:              {type: "array<string>", required: true}
+      top_risks:                      {type: "array<string>", required: true}
+      production_readiness_assessment:{type: "string", required: true}
+
+  Scoring:
+    fields:
+      feature:          {type: "string", required: true}
+      timestamp:        {type: "ISO8601", required: true}
+      formula:          {type: "string", required: true}
+      dimensions:       {type: "object<string, DimensionScore>", required: true}
+      total_score:      {type: "float", range: [0, 100], required: true}
+      critical_count:   {type: "int", min: 0, required: true}
+      runbook_eligible: {type: "boolean", required: true}
+      roadmap_eligible: {type: "boolean", required: true}
+      status:           {type: "enum", values: ["PASSED", "WARNING", "FAILED"], required: true}
+      artifact_decision:{type: "enum", values: ["RUNBOOK", "ROADMAP", "REPORT_ONLY"], required: true}
+
+  Finding:
+    fields:
+      title:       {type: "string", required: true}
+      description: {type: "string", required: true}
+      severity:    {type: "enum", values: ["LOW", "MEDIUM", "HIGH", "CRITICAL"], required: true}
+      category:    {type: "string", required: true}
+      file_path:   {type: "string|null"}
+      line_number: {type: "int|null"}
+
+  DimensionScore:
+    fields:
+      raw:      {type: "float", range: [0, 100]}
+      weight:   {type: "float"}
+      weighted: {type: "float"}
+
+# =============================================================================
+# INTERMEDIATE OUTPUT DIRECTORY
+# =============================================================================
+
+intermediate_outputs:
+  directory: ".claude/sdd/features/{feature}/_validate/"
+  cleanup_policy: "overwrite on rerun"
+  files:
+    - "01_SPEC_REPORT_{FEATURE}.json"
+    - "02_CODE_REPORT_{FEATURE}.json"
+    - "03_DELIVERY_DELTA_{FEATURE}.json"
+    - "04_COUNCIL_VERDICT_{FEATURE}.json"
+    - "05_SCORING_{FEATURE}.json"
+
+# =============================================================================
+# ERROR HANDLING
+# =============================================================================
+
+error_handling:
+  json_parse_failure:
+    action: "Retry once with explicit JSON-only instruction. If still invalid, fail closed."
+    fallback: "Score that dimension 0. Add CRITICAL finding: 'Junta output parse error'."
+
+  missing_evidence:
+    action: "Stop validation immediately."
+    fallback: "Tell user which SDD file is missing. Do not generate artifacts."

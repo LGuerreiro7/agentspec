@@ -4,6 +4,20 @@
 
 ---
 
+## Operational Grounding
+
+Before any non-trivial task, read **`.claude/config/grounding.md`** — it is the single normative source for execution rules:
+
+- Read-order for files, agents, KB, security policy
+- Permissions policy (`alwaysAllow` / `alwaysAsk` / `alwaysDeny`) from `.claude/config/security-settings.json`
+- Mandatory pre-commit security gate (via `security-guardian` agent)
+- SDD phase gates (`/define` → `/design` → `/build` → `/validate` → `/ship`)
+- KB token budget strategy (max 3 KB files per request)
+
+If anything in CLAUDE.md, agent files, or command files conflicts with `grounding.md`, **`grounding.md` wins**.
+
+---
+
 ## Project Context
 
 **What is AgentSpec?** A Claude Code plugin that provides structured AI-assisted development through a 5-phase SDD workflow, specialized for data engineering with 58 agents, 31 commands, 23 KB domains, and 3 skills.

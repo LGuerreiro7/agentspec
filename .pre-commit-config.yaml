@@ -1,0 +1,48 @@
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v4.5.0
+    hooks:
+      - id: trailing-whitespace
+      - id: end-of-file-fixer
+      - id: check-yaml
+        args: [--unsafe]
+      - id: check-added-large-files
+      - id: check-merge-conflict
+      - id: detect-private-key
+
+  - repo: https://github.com/codespell-project/codespell
+    rev: v2.2.6
+    hooks:
+      - id: codespell
+        additional_dependencies:
+          - tomli
+        # Skip files where typos are noisy or vocabulary is highly domain-specific
+        exclude: >
+            (?x)^(
+                .*\.lock$|
+                .*\.json$|
+                .*\.csv$|
+                .*\.md$|
+                .*\.html$
+            )
+
+  - repo: https://github.com/igorshubovych/markdownlint-cli
+    rev: v0.38.0
+    hooks:
+      - id: markdownlint
+        # Relax noisy default rules. Disable max line length (MD013) and inline HTML (MD033)
+        # since AgentSpec docs use these heavily.
+        args: ["--disable", "MD007", "MD013", "MD022", "MD024", "MD028", "MD029", "MD031", "MD032", "MD033", "MD034", "MD036", "MD037", "MD040", "MD041", "MD049", "MD050", "--"]
+
+  # Security hooks
+  - repo: https://github.com/PyCQA/bandit
+    rev: 1.7.7
+    hooks:
+      - id: bandit
+        args: ["-ll"]  # Medium severity or higher only
+        exclude: ^tests/
+
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.18.2
+    hooks:
+      - id: gitleaks
